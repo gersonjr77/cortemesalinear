@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Controle de Corte – Mesa Linear</title>
+<meta name="claude:search" content="Aplicativo de controle de produção do corte de peças da Mesa Linear. Tem um dashboard com planejado x executado acumulado, situação por item e previsão de término, mais telas de lançamento diário e parâmetros. Parecido com um painel de PCP ou planilha de acompanhamento de produção.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#eef1f6;--card:#fff;--ink:#1b2438;--mut:#6b7488;--line:#dde2ec;--navy:#1f3864;--org:#ed7d31;--ok:#1e8e4e;--bad:#c62828;--inp:#fff6d6}
+*,*::before,*::after{box-sizing:inherit}
+html{color-scheme:light;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Arial,Helvetica,sans-serif;font-size:14px}
+.wrap{max-width:1100px;margin:0 auto;padding:14px}
+nav{display:flex;gap:6px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+nav button,.btn{border:1px solid var(--line);background:#fff;color:var(--ink);padding:9px 16px;border-radius:8px;font:inherit;font-weight:700;cursor:pointer}
+nav button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+nav .sp{flex:1}
+.sv{font-size:12px;color:var(--mut)}
+body.print nav{display:none}
+.hd{background:var(--navy);color:#fff;border-radius:12px;padding:16px 20px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
+.hd h1{margin:0;font-size:22px}.hd .sub{opacity:.8;font-size:13px;margin-top:3px}
+.hd .r{text-align:right;font-size:13px;line-height:1.5}
+.kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin:10px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.kp .l{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;font-weight:700}
+.kp .v{font-size:30px;font-weight:700;margin-top:4px}.kp .s{font-size:12px;color:var(--mut);margin-top:2px}
+.ring{display:flex;align-items:center;gap:12px}
+.good{color:var(--ok)}.badc{color:var(--bad)}
+.pill{display:inline-block;padding:4px 12px;border-radius:99px;font-weight:700;font-size:15px;color:#fff}
+.pill.ok{background:var(--ok)}.pill.bad{background:var(--bad)}.pill.nt{background:var(--mut)}
+h2{font-size:15px;margin:0 0 10px;color:var(--navy)}
+table{width:100%;border-collapse:collapse}
+th{background:var(--navy);color:#fff;padding:8px;font-size:12px;text-align:center}
+td{padding:8px;border-bottom:1px solid var(--line);text-align:center}
+td:first-child,th:first-child{text-align:left}
+tfoot td{font-weight:700;background:#f4f6fa}
+.bar{height:9px;background:#e6eaf2;border-radius:5px;overflow:hidden;min-width:70px}
+.bar i{display:block;height:100%;background:var(--navy)}
+.sc{overflow-x:auto}
+input[type=number],input[type=date],input[type=text]{font:inherit;padding:7px;border:1px solid #d9c98a;background:var(--inp);color:#0000cc;border-radius:6px;width:100%;min-width:70px;text-align:center}
+.lg{display:flex;gap:18px;font-size:12px;color:var(--mut);margin-top:4px;justify-content:center}
+.lg b{display:inline-block;width:22px;height:0;border-top:3px solid;vertical-align:middle;margin-right:5px}
+.note{font-size:12px;color:var(--mut);margin:8px 0}
+.foot{text-align:center;font-size:11px;color:var(--mut);margin-top:8px}
+.hide{display:none}
+.pg label{display:block;font-weight:700;margin:10px 0 4px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav>
+ <button data-t="dash" class="on">Dashboard</button>
+ <button data-t="lanc">Lançamento diário</button>
+ <button data-t="par">Parâmetros</button>
+ <span class="sp"></span><span class="sv" id="sv"></span>
+ <button class="btn" id="pr" title="Esconde o menu para tirar print">Modo print</button>
+</nav>
+<div id="dash"></div>
+<div id="lanc" class="hide"></div>
+<div id="par" class="hide"></div>
+</div>
+<script>
+const NM=["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"];
+const DEF={mesas:2000,inicio:"2026-12-14",items:[{n:"Tampo",q:1},{n:"Sarrafo tampo maior",q:2},{n:"Sarrafo tampo menor",q:2},{n:"Lateral",q:2},{n:"Sarrafo lateral maior",q:2},{n:"Sarrafo lateral menor",q:1},{n:"Saia",q:1}],work:[1,1,1,1,1,1,0,1,1,1],lanc:{}};
+const ND=10;
+let S=JSON.parse(JSON.stringify(DEF)), ref=null, cloud=false;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const nf=n=>Math.round(n).toLocaleString("pt-BR");
+const sg=n=>(n>0?"+":n<0?"−":"")+nf(Math.abs(n));
+function addD(iso,n){const d=new Date(iso+"T00:00:00Z");d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)}
+const dd=iso=>iso.slice(8,10)+"/"+iso.slice(5,7);
+const dfull=iso=>dd(iso)+"/"+iso.slice(0,4);
+const dow=iso=>new Date(iso+"T00:00:00Z").getUTCDay();
+const dates=()=>Array.from({length:ND},(_,i)=>addD(S.inicio,i));
+
+function calc(){
+  const D=dates(), I=S.items, tot=I.map(x=>x.q*S.mesas), T=tot.reduce((a,b)=>a+b,0);
+  const W=S.work.slice(0,ND), sw=W.reduce((a,b)=>a+b,0)||1;
+  let cw=0; const plan=D.map((_,d)=>{cw+=W[d];return tot.map(t=>Math.round(t*cw/sw))});
+  const day=D.map(dt=>{const a=S.lanc[dt];return I.map((_,i)=>a&&a[i]!=null&&a[i]!==""?Number(a[i]):0)});
+  const launched=D.map(dt=>{const a=S.lanc[dt];return !!a&&a.some(v=>v!=null&&v!=="")});
+  let last=-1;launched.forEach((l,i)=>{if(l)last=i});
+  const itemEx=I.map((_,i)=>day.reduce((a,r,d)=>a+(d<=last?r[i]:0),0));
+  const ex=itemEx.reduce((a,b)=>a+b,0);
+  const cum=[];let c=0;D.forEach((_,d)=>{c+=day[d].reduce((a,b)=>a+b,0);cum.push(d<=last?c:null)});
+  const pT=plan.map(r=>r.reduce((a,b)=>a+b,0));
+  const pNow=last>=0?pT[last]:0, dev=ex-pNow;
+  const dw=launched.filter((l,d)=>l&&day[d].some(v=>v>0)).length;
+  let proj=null;
+  if(ex>=T&&T>0)proj="done";
+  else if(ex>0&&dw>0){let need=Math.ceil((T-ex)/(ex/dw)),dt=D[Math.max(last,0)],k=0;
+    for(let g=0;g<400&&k<need;g++){dt=addD(dt,1);const idx=D.indexOf(dt);const on=idx>=0?W[idx]:dow(dt)!==0;if(on)k++}
+    proj=dt}
+  return{D,I,tot,T,plan,pT,day,last,itemEx,ex,cum,pNow,dev,proj,end:D[ND-1]};
+}
+
+function chart(m){
+  const w=1000,h=330,L=70,R=30,Tp=24,B=46,iw=w-L-R,ih=h-Tp-B;
+  const mx=Math.max(m.T,1), step=Math.pow(10,Math.floor(Math.log10(mx/4))), ns=[1,2,2.5,5,10].map(k=>k*step).find(s=>mx/s<=5)||step*10;
+  const top=Math.ceil(mx/ns)*ns, X=i=>L+iw*i/(ND-1), Y=v=>Tp+ih-ih*v/top;
+  let s=`<svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Planejado x executado acumulado" font-family="Arial">`;
+  for(let v=0;v<=top+1;v+=ns){s+=`<line x1="${L}" x2="${w-R}" y1="${Y(v)}" y2="${Y(v)}" stroke="#e3e7ef"/><text x="${L-8}" y="${Y(v)+4}" font-size="12" fill="#6b7488" text-anchor="end">${nf(v)}</text>`}
+  m.D.forEach((dt,i)=>{s+=`<text x="${X(i)}" y="${h-22}" font-size="12" fill="#6b7488" text-anchor="middle">${dd(dt)}</text><text x="${X(i)}" y="${h-8}" font-size="10" fill="#9aa2b3" text-anchor="middle">${NM[dow(dt)]}</text>`});
+  s+=`<polyline fill="none" stroke="#1f3864" stroke-width="3" stroke-dasharray="8 6" points="${m.pT.map((v,i)=>X(i)+","+Y(v)).join(" ")}"/>`;
+  s+=`<text x="${X(ND-1)}" y="${Y(m.pT[ND-1])-8}" font-size="12" fill="#1f3864" text-anchor="end" font-weight="700">${nf(m.pT[ND-1])}</text>`;
+  if(m.last>=0){
+    const pts=m.cum.map((v,i)=>v==null?null:X(i)+","+Y(v)).filter(Boolean);
+    s+=`<polyline fill="none" stroke="#ed7d31" stroke-width="4" points="${pts.join(" ")}"/>`;
+    m.cum.forEach((v,i)=>{if(v!=null)s+=`<circle cx="${X(i)}" cy="${Y(v)}" r="5" fill="#ed7d31"/><text x="${X(i)}" y="${Y(v)+(v>=m.pT[i]?-12:20)}" font-size="13" font-weight="700" fill="#b4531a" text-anchor="middle">${nf(v)}</text>`});
+  }
+  return s+`</svg><div class="lg"><span><b style="border-color:#1f3864;border-top-style:dashed"></b>Planejado acumulado</span><span><b style="border-color:#ed7d31"></b>Executado acumulado</span></div>`;
+}
+
+function renderDash(){
+  const m=calc(), pct=m.T?m.ex/m.T:0, saldo=m.T-m.ex;
+  let st="nt",stx="Sem lançamento";
+  if(m.ex>=m.T&&m.T>0){st="ok";stx="Concluído"}else if(m.last>=0){if(m.dev>=0){st="ok";stx="No prazo"}else{st="bad";stx="Atrasado"}}
+  let pj="—";
+  if(m.proj==="done")pj="Corte concluído";
+  else if(m.proj){const diff=Math.round((new Date(m.proj+"T00:00:00Z")-new Date(m.end+"T00:00:00Z"))/864e5);pj=dd(m.proj)+(diff>0?` (${diff} d após o prazo)`:diff<0?` (${-diff} d antes do prazo)`:" (no prazo)")}
+  const C=2*Math.PI*34;
+  const rows=m.I.map((x,i)=>{const e=m.itemEx[i],t=m.tot[i],p=m.last>=0?m.plan[m.last][i]:0,dv=e-p;
+    const s2=e>=t?["ok","Concluído"]:m.last<0?["nt","Sem lançamento"]:dv>=0?["ok","No prazo"]:["bad","Atrasado"];
+    return `<tr><td>${esc(x.n)}</td><td>${nf(t)}</td><td>${nf(e)}</td><td><div class="bar"><i style="width:${t?Math.min(100,e/t*100):0}%"></i></div>${t?(e/t*100).toFixed(1).replace(".",","):"0"}%</td><td>${nf(t-e)}</td><td>${nf(p)}</td><td class="${dv<0?"badc":"good"}">${m.last>=0?sg(dv):"—"}</td><td><span class="${s2[0]==="bad"?"badc":s2[0]==="ok"?"good":""}"><b>${s2[1]}</b></span></td></tr>`}).join("");
+  $("dash").innerHTML=`
+  <div class="hd"><div><h1>Mesa Linear – Controle de Corte</h1><div class="sub">${S.mesas.toLocaleString("pt-BR")} mesas · ${nf(m.T)} peças · ${dfull(m.D[0])} a ${dfull(m.end)}</div></div>
+  <div class="r">Posição em <b>${m.last>=0?dfull(m.D[m.last]):"—"}</b><br>Prazo do corte: <b>${dfull(m.end)}</b></div></div>
+  <div class="kp">
+   <div class="card ring"><svg width="84" height="84" viewBox="0 0 84 84"><circle cx="42" cy="42" r="34" fill="none" stroke="#e6eaf2" stroke-width="10"/><circle cx="42" cy="42" r="34" fill="none" stroke="#1f3864" stroke-width="10" stroke-linecap="round" stroke-dasharray="${C*Math.min(pct,1)} ${C}" transform="rotate(-90 42 42)"/></svg><div><div class="l">Concluído</div><div class="v">${(pct*100).toFixed(1).replace(".",",")}%</div></div></div>
+   <div class="card"><div class="l">Executado</div><div class="v">${nf(m.ex)}</div><div class="s">de ${nf(m.T)} peças</div></div>
+   <div class="card"><div class="l">Saldo a cortar</div><div class="v">${nf(saldo)}</div><div class="s">peças</div></div>
+   <div class="card"><div class="l">Desvio x planejado</div><div class="v ${m.dev<0?"badc":"good"}">${m.last>=0?sg(m.dev):"—"}</div><div class="s">planejado até hoje: ${nf(m.pNow)}</div></div>
+   <div class="card"><div class="l">Situação</div><div style="margin-top:8px"><span class="pill ${st}">${stx}</span></div><div class="s" style="margin-top:8px">Previsão no ritmo atual:<br><b>${pj}</b></div></div>
+  </div>
+  <div class="card"><h2>Planejado x Executado – acumulado de peças (todos os itens)</h2>${chart(m)}</div>
+  <div class="card sc" style="margin-top:10px"><h2>Situação por item</h2><table><thead><tr><th>Item</th><th>Total</th><th>Executado</th><th>% concluído</th><th>Saldo</th><th>Planejado até hoje</th><th>Desvio</th><th>Situação</th></tr></thead><tbody>${rows}</tbody>
+  <tfoot><tr><td>TOTAL</td><td>${nf(m.T)}</td><td>${nf(m.ex)}</td><td>${(pct*100).toFixed(1).replace(".",",")}%</td><td>${nf(saldo)}</td><td>${nf(m.pNow)}</td><td class="${m.dev<0?"badc":"good"}">${m.last>=0?sg(m.dev):"—"}</td><td>${stx}</td></tr></tfoot></table></div>
+  <div class="foot">Planejado distribuído igualmente pelos dias de corte · Previsão = ritmo médio dos dias já lançados</div>`;
+}
+
+function renderLanc(){
+  if($("lanc").contains(document.activeElement)&&document.activeElement.tagName==="INPUT")return;
+  const m=calc();
+  $("lanc").innerHTML=`<div class="card sc"><h2>Peças cortadas NO DIA (não é o acumulado)</h2><table><thead><tr><th>Data</th>${m.I.map(x=>`<th>${esc(x.n)}</th>`).join("")}<th>Total do dia</th></tr></thead><tbody>
+  ${m.D.map((dt,d)=>`<tr><td style="white-space:nowrap"><b>${dd(dt)}</b> ${NM[dow(dt)]}${S.work[d]?"":" <span class=sv>(sem corte)</span>"}</td>${m.I.map((_,i)=>{const a=S.lanc[dt];const v=a&&a[i]!=null?a[i]:"";return `<td><input type="number" min="0" inputmode="numeric" data-d="${dt}" data-i="${i}" value="${v}"></td>`}).join("")}<td><b>${nf(m.day[d].reduce((a,b)=>a+b,0))}</b></td></tr>`).join("")}</tbody></table>
+  <p class="note">Deixe em branco os dias ainda não lançados: o gráfico para na última data com lançamento. Se um item não foi cortado mas outros foram, digite 0. Ex.: em 14/12 foram cortados 180 tampos, digite 180 na coluna Tampo.</p></div>`;
+  $("lanc").querySelectorAll("input").forEach(el=>el.addEventListener("change",()=>{
+    const dt=el.dataset.d,i=+el.dataset.i;if(!S.lanc[dt])S.lanc[dt]=S.items.map(()=>null);
+    S.lanc[dt][i]=el.value===""?null:Math.max(0,Number(el.value));
+    if(S.lanc[dt].every(v=>v==null))delete S.lanc[dt];
+    save();renderDash();
+  }));
+}
+
+function renderPar(){
+  if($("par").contains(document.activeElement)&&document.activeElement.tagName==="INPUT")return;
+  const D=dates();
+  $("par").innerHTML=`<div class="card pg"><h2>Parâmetros do corte</h2>
+  <label>Quantidade de mesas</label><input type="number" id="pm" value="${S.mesas}" style="max-width:200px">
+  <label>Data de início do corte (o calendário tem ${ND} dias a partir dela)</label><input type="date" id="pi" value="${S.inicio}" style="max-width:200px">
+  <label>Peças por mesa</label><table style="max-width:520px"><thead><tr><th>Item</th><th>Qtd por mesa</th></tr></thead><tbody>${S.items.map((x,i)=>`<tr><td><input type="text" data-n="${i}" value="${esc(x.n)}" style="text-align:left"></td><td><input type="number" min="0" data-q="${i}" value="${x.q}"></td></tr>`).join("")}</tbody></table>
+  <label>Dias de corte (desmarque os dias sem corte; o planejado é dividido entre os marcados)</label>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">${D.map((dt,d)=>`<label style="font-weight:400;border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin:0"><input type="checkbox" data-w="${d}" ${S.work[d]?"checked":""}> ${dd(dt)} ${NM[dow(dt)]}</label>`).join("")}</div>
+  <p class="note">Assumi dezembro/2026 (14 a 23) e domingo sem corte. Ajuste conforme a rotina real.</p></div>`;
+  const ch=(sel,fn)=>$("par").querySelectorAll(sel).forEach(e=>e.addEventListener("change",()=>{fn(e);save();renderDash();renderLanc();if(sel==="#pi")renderPar()}));
+  ch("#pm",e=>S.mesas=Math.max(1,Number(e.value)||1));
+  ch("#pi",e=>{if(e.value)S.inicio=e.value});
+  ch("[data-n]",e=>S.items[+e.dataset.n].n=e.value||"Item");
+  ch("[data-q]",e=>S.items[+e.dataset.q].q=Math.max(0,Number(e.value)||0));
+  ch("[data-w]",e=>S.work[+e.dataset.w]=e.checked?1:0);
+}
+
+function renderAll(){renderDash();renderLanc();renderPar()}
+function save(){
+  try{localStorage.setItem("corte-mesa-linear",JSON.stringify(S))}catch(e){}
+  if(ref)ref.set(JSON.parse(JSON.stringify(S))).then(()=>{$("sv").textContent="Salvo (nuvem)"}).catch(()=>{$("sv").textContent="Salvo neste navegador"});
+  else $("sv").textContent="Salvo neste navegador";
+}
+function merge(o){S=Object.assign(JSON.parse(JSON.stringify(DEF)),o);S.lanc=S.lanc||{};
+  while(S.work.length<ND)S.work.push(1)}
+
+document.querySelectorAll("nav [data-t]").forEach(b=>b.addEventListener("click",()=>{
+  document.querySelectorAll("nav [data-t]").forEach(x=>x.classList.toggle("on",x===b));
+  ["dash","lanc","par"].forEach(t=>$(t).classList.toggle("hide",t!==b.dataset.t));
+}));
+$("pr").addEventListener("click",()=>{document.body.classList.add("print");$("dash").insertAdjacentHTML("beforeend",'<div class="foot" id="ex" style="cursor:pointer">Toque aqui para voltar ao menu</div>');
+  document.querySelectorAll("nav [data-t]")[0].click();
+  $("ex").addEventListener("click",()=>{document.body.classList.remove("print");$("ex")&&$("ex").remove()})});
+
+try{const r=localStorage.getItem("corte-mesa-linear");if(r)merge(JSON.parse(r))}catch(e){}
+renderAll();
+(async()=>{
+  try{
+    const db=await claude.use("db"); if(!db)return;
+    ref=db.doc("corte/main");
+    ref.onSnapshot(s=>{
+      if(s.exists){merge(s.data());renderAll();$("sv").textContent="Sincronizado (nuvem)"}
+      else{$("sv").textContent="Nuvem ativa"}
+    },()=>{});
+  }catch(e){}
+})();
+</script>
+</body>
+</html>
